@@ -42,7 +42,9 @@ const CandidatesTab = ({
     }
   };
   const isOnlineCourse = typeOfLocation === "Online";
-  const showBulkEmail = !isTrainerRole && isOnlineCourse;
+  const isHybridCourse =
+    String(typeOfLocation || "").trim().toLowerCase() === "hybrid";
+  const showBulkEmail = !isTrainerRole && (isOnlineCourse || isHybridCourse);
 
   const candidateIds = useMemo(
     () => candidates.map((candidate) => candidate.candidate_id).filter(Boolean),
@@ -426,7 +428,13 @@ const CandidatesTab = ({
                           title={
                             isOnlineCourse
                               ? "Send Online Welcome Letter"
-                              : "Send Offline Welcome Letter"
+                              : isHybridCourse
+                                ? String(candidate.email_type || "")
+                                    .trim()
+                                    .toLowerCase() === "online"
+                                  ? "Send Online Welcome Letter"
+                                  : "Send Welcome Letter"
+                                : "Send Offline Welcome Letter"
                           }
                           className="h-8 w-8 p-0"
                         >

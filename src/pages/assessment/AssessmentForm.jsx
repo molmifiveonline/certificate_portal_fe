@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Meta from "../../components/common/Meta";
 import PageHeader from "../../components/common/PageHeader";
-import { Save, Check, RefreshCcw } from "lucide-react";
+import { Save, Check, RefreshCcw, Lock } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import assessmentService from "../../services/assessmentService";
 import { toast } from "sonner";
@@ -26,7 +26,7 @@ const InputField = ({ label, value, onChange, placeholder, required, errorMessag
     </div>
 );
 
-const SelectField = ({ label, value, onChange, options, loading, placeholder, required, errorMessage }) => (
+const SelectField = ({ label, value, onChange, options, loading, placeholder, required, errorMessage, disabled = false, helperText = "" }) => (
     <div>
         <label className="block text-sm font-semibold text-slate-700 mb-2">
             {label} {required && <span className="text-red-500">*</span>}
@@ -34,7 +34,8 @@ const SelectField = ({ label, value, onChange, options, loading, placeholder, re
         <select
             value={value}
             onChange={onChange}
-            className={`w-full h-11 px-4 rounded-xl bg-slate-50/50 border ${errorMessage ? 'border-red-500' : 'border-slate-200'} focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-slate-600 text-sm`}
+            disabled={disabled}
+            className={`w-full h-11 px-4 rounded-xl bg-slate-50/50 border ${errorMessage ? 'border-red-500' : 'border-slate-200'} focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-slate-600 text-sm disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed`}
         >
             <option value="">{placeholder}</option>
             {loading ? (
@@ -47,6 +48,7 @@ const SelectField = ({ label, value, onChange, options, loading, placeholder, re
                 ))
             )}
         </select>
+        {helperText && <span className="text-slate-500 text-xs mt-1 block">{helperText}</span>}
         {errorMessage && <span className="text-red-500 text-xs mt-1 block">{errorMessage}</span>}
     </div>
 );
@@ -55,6 +57,10 @@ const AssessmentForm = () => {
     const { id } = useParams();
     const [searchParams] = useSearchParams();
     const courseIdParam = searchParams.get('course_id');
+    const typeOfTestParam = searchParams.get('type_of_test');
+    const initialTypeOfTest = ["1", "2", "3"].includes(String(typeOfTestParam))
+        ? String(typeOfTestParam)
+        : "3";
     const isEdit = Boolean(id);
     const { user } = useAuth();
     const isTrainer = user?.role?.toLowerCase() === 'trainer';
@@ -63,7 +69,7 @@ const AssessmentForm = () => {
     const [formData, setFormData] = useState({
         title: "",
         course_id: courseIdParam || "",
-        type_of_test: "3",
+        type_of_test: initialTypeOfTest,
         candidate_ids: "",
         num_of_questions: "10",
         questions_choice: "auto",
@@ -81,6 +87,10 @@ const AssessmentForm = () => {
     const [loadingCandidates, setLoadingCandidates] = useState(false);
     const [loadingQuestions, setLoadingQuestions] = useState(false);
     const [autoSelectionDisabled, setAutoSelectionDisabled] = useState(false);
+    const [submissionCount, setSubmissionCount] = useState(null);
+    const [hasSubmissions, setHasSubmissions] = useState(false);
+    const [loadedCourseName, setLoadedCourseName] = useState("");
+    const isStructureLocked = isEdit && hasSubmissions;
 
 
     const loadCourses = useCallback(async (typeOfTest, assessmentId = null) => {
@@ -157,6 +167,22 @@ const AssessmentForm = () => {
                 try {
                     const response = await assessmentService.getAssessmentById(id);
                     const data = response.data;
+                    if (data.submission_count !== undefined && data.submission_count !== null) {
+                        const count = Number(data.submission_count || 0);
+                        setSubmissionCount(count);
+                        setHasSubmissions(count > 0);
+                    } else if (!isTrainer) {
+                        const subRes = await assessmentService
+                            .getAssessmentSubmissions(id, { page: 1, limit: 1 })
+                            .catch(() => null);
+                        const hasAny =
+                            Number(subRes?.totalCount ?? subRes?.total ?? 0) > 0 ||
+                            (Array.isArray(subRes?.data) && subRes.data.length > 0);
+                        const exact = subRes?.totalCount ?? subRes?.total ?? null;
+                        setSubmissionCount(exact !== null ? Number(exact) : null);
+                        setHasSubmissions(hasAny);
+                    }
+                    setLoadedCourseName(data.course_name || "");
                     setFormData({
                         title: data.title,
                         course_id: data.course_id,
@@ -198,9 +224,15 @@ const AssessmentForm = () => {
             };
             loadAssessment();
         }
-    }, [id, isEdit, backUrl, loadCandidates, loadCourses, loadQuestions, navigate]);
+    }, [id, isEdit, isTrainer, backUrl, loadCandidates, loadCourses, loadQuestions, navigate]);
 
     const handleTypeOfTestChange = async (value) => {
+        if (isStructureLocked) {
+            if (String(value) !== String(formData.type_of_test)) {
+                toast.warning("Assessment type cannot be changed because candidates have already submitted this assessment. Please create a new assessment instead.");
+            }
+            return;
+        }
         setFormData((prev) => ({
             ...prev,
             type_of_test: value,
@@ -229,6 +261,10 @@ const AssessmentForm = () => {
     };
 
     const handleCourseChange = async (courseId) => {
+        if (isStructureLocked) {
+            toast.warning("Course cannot be changed because candidates have already submitted this assessment.");
+            return;
+        }
         setFormData((prev) => ({
             ...prev,
             course_id: courseId,
@@ -327,6 +363,21 @@ const AssessmentForm = () => {
         }
     };
 
+    const courseOptions = courses.map(c => ({
+        value: c.id,
+        label: c.course_code ? `${c.course_name} (${c.course_code})` : c.course_name,
+    }));
+    if (
+        isEdit &&
+        formData.course_id &&
+        !courseOptions.some((opt) => String(opt.value) === String(formData.course_id))
+    ) {
+        courseOptions.unshift({
+            value: formData.course_id,
+            label: loadedCourseName || "Current Course",
+        });
+    }
+
     return (
         <div className="space-y-6">
             <Meta title={isEdit ? "Edit Assessment" : "Add Assessment"} />
@@ -341,6 +392,35 @@ const AssessmentForm = () => {
             
 
             <form onSubmit={handleSubmit} noValidate className="p-8 max-w-[1600px] mx-auto space-y-8">
+                {isStructureLocked && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                            <Lock className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
+                            <div>
+                                <p className="text-sm font-semibold text-amber-900">
+                                    Course and Assessment Type are locked
+                                    {submissionCount !== null
+                                        ? ` (${submissionCount} submission${submissionCount === 1 ? "" : "s"} recorded)`
+                                        : " (candidate submissions recorded)"}
+                                </p>
+                                <p className="text-xs text-amber-700 mt-0.5">
+                                    Changing the test type after participants have submitted would shift their marks into the wrong section. To add a new Pre or Post Course assessment, create a separate assessment.
+                                </p>
+                            </div>
+                        </div>
+                        {formData.course_id && String(formData.type_of_test) === "1" && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => navigate(`${backUrl}/add?course_id=${formData.course_id}&type_of_test=2`)}
+                                className="shrink-0 border-amber-300 text-amber-900 hover:bg-amber-100"
+                            >
+                                Create Post-Course Assessment
+                            </Button>
+                        )}
+                    </div>
+                )}
 
                 {/* 1. Basic Details Card */}
                 <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
@@ -365,7 +445,9 @@ const AssessmentForm = () => {
                             loading={loadingCourses}
                             required
                             errorMessage={formErrors.course_id}
-                            options={courses.map(c => ({ value: c.id, label: `${c.course_name} (${c.course_code})` }))}
+                            disabled={isStructureLocked}
+                            helperText={isStructureLocked ? "Locked because submissions already exist." : ""}
+                            options={courseOptions}
                         />
                     </div>
                 </div>
@@ -382,13 +464,18 @@ const AssessmentForm = () => {
                         <div>
                             <label className="block text-sm font-semibold text-slate-700 mb-3">
                                 Assessment Type <span className="text-red-500">*</span>
+                                {isStructureLocked && (
+                                    <span className="ml-2 text-xs font-normal text-amber-700">
+                                        (Locked after submissions)
+                                    </span>
+                                )}
                             </label>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 {ASSESSMENT_TYPES.map((opt) => (
                                     <div
                                         key={opt.value}
                                         onClick={() => handleTypeOfTestChange(opt.value)}
-                                        className={`cursor-pointer rounded-xl border-2 p-4 transition-all hover:shadow-md ${formData.type_of_test === opt.value
+                                        className={`rounded-xl border-2 p-4 transition-all ${isStructureLocked && formData.type_of_test !== opt.value ? 'cursor-not-allowed opacity-55' : isStructureLocked ? 'cursor-not-allowed' : 'cursor-pointer hover:shadow-md'} ${formData.type_of_test === opt.value
                                             ? 'border-blue-600 bg-blue-50/50'
                                             : 'border-slate-100 bg-slate-50/50 hover:border-blue-200'
                                             }`}

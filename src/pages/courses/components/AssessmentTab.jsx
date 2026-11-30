@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { FileText, Mail, Loader2 } from "lucide-react";
 import api from "../../../lib/api";
 import activeCourseService from "../../../services/activeCourseService";
+import assessmentService from "../../../services/assessmentService";
 import { Button } from "../../../components/ui/Button";
 import { Badge } from "../../../components/ui/Badge";
 import { cn } from "../../../lib/utils/utils";
@@ -34,6 +35,7 @@ const getCandidateStatusInfo = (c) => {
 const AssessmentTab = ({ courseId, isTrainerRole = false }) => {
   const navigate = useNavigate();
   const [candidates, setCandidates] = useState([]);
+  const [courseAssessments, setCourseAssessments] = useState([]);
   const [courseData, setCourseData] = useState(null);
   const [evaluation, setEvaluation] = useState("");
   const [loading, setLoading] = useState(true);
@@ -43,11 +45,15 @@ const AssessmentTab = ({ courseId, isTrainerRole = false }) => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [scoresRes, courseRes] = await Promise.all([
+        const [scoresRes, courseRes, assessmentsRes] = await Promise.all([
           activeCourseService.getAssessmentScores(courseId),
           activeCourseService.getCourseById(courseId),
+          assessmentService
+            .getAssessmentsByCourse(courseId)
+            .catch(() => ({ data: [] })),
         ]);
         setCandidates(scoresRes.candidates || []);
+        setCourseAssessments(assessmentsRes.data || []);
         setCourseData(courseRes);
         setEvaluation(
           courseRes.trainer_evaluation || DEFAULT_TRAINER_EVALUATION,
@@ -144,6 +150,23 @@ const AssessmentTab = ({ courseId, isTrainerRole = false }) => {
       <div className="flex justify-center py-12 text-slate-500">Loading...</div>
     );
 
+  const hasPreAssessment = courseAssessments.some(
+    (a) => String(a.type_of_test) === "1" || String(a.type_of_test) === "Pre",
+  );
+  const hasPostAssessment = courseAssessments.some(
+    (a) => String(a.type_of_test) === "2" || String(a.type_of_test) === "Post",
+  );
+  const nextAssessmentType = !hasPreAssessment
+    ? "1"
+    : !hasPostAssessment
+      ? "2"
+      : "3";
+  const nextAssessmentLabel = !hasPreAssessment
+    ? "Create Pre-Course Assessment"
+    : !hasPostAssessment
+      ? "Create Post-Course Assessment"
+      : "Create Assessment";
+
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -155,10 +178,14 @@ const AssessmentTab = ({ courseId, isTrainerRole = false }) => {
           <div className="flex gap-2">
             {!isTrainerRole && (
               <Button
-                onClick={() => navigate(`/assessment/assessments/add?course_id=${courseId}`)}
+                onClick={() =>
+                  navigate(
+                    `/assessment/assessments/add?course_id=${courseId}&type_of_test=${nextAssessmentType}`,
+                  )
+                }
                 className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-lg text-sm"
               >
-                Create Assessment
+                {nextAssessmentLabel}
               </Button>
             )}
             <Button
