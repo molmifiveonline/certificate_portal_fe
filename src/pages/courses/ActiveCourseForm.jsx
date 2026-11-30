@@ -130,6 +130,8 @@ const ActiveCourseForm = () => {
   const isTrainerCourseReadOnly = isTrainerRole && isTrainerCourseRoute;
 
   const typeOfLocation = watch("type_of_location");
+  const isHybridLocation =
+    String(typeOfLocation || "").trim().toLowerCase() === "hybrid";
 
   const selectedTopic = watch("topic");
   const startDate = watch("start_date");
@@ -528,36 +530,57 @@ const ActiveCourseForm = () => {
     setEnrolledCandidates(updated);
   };
 
-  const handleSendOnlineEmail = async (candidateId) => {
+  const sendWelcomeEmailByType = async (candidateId, emailType) => {
     try {
-      await activeCourseService.emailCandidate(id, candidateId, "online");
-      toast.success("Online Welcome Letter sent");
+      await activeCourseService.emailCandidate(id, candidateId, emailType);
+      toast.success(
+        emailType === "online"
+          ? "Online Welcome Letter sent"
+          : "Offline Welcome Letter sent",
+      );
       await refreshEnrolledCandidates();
     } catch (error) {
       toast.error(getErrorMessage(error, "Failed to send email"));
     }
   };
 
-  const handleSendOfflineEmail = async (candidateId) => {
-    try {
-      await activeCourseService.emailCandidate(id, candidateId, "offline");
-      toast.success("Offline Welcome Letter sent");
-      await refreshEnrolledCandidates();
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to send email"));
+  const resolveHybridEmailType = (candidate) => {
+    const savedEmailType = String(candidate?.email_type || "")
+      .trim()
+      .toLowerCase();
+    if (savedEmailType === "online" || savedEmailType === "offline") {
+      return savedEmailType;
     }
+
+    const hasVenueDetails = Boolean(
+      String(candidate?.venue_name || "").trim() ||
+        candidate?.from_date ||
+        candidate?.to_date,
+    );
+    return hasVenueDetails ? "offline" : "online";
   };
 
   const handleSendWelcomeEmail = (candidateId) => {
     if (typeOfLocation === "Online") {
-      return handleSendOnlineEmail(candidateId);
+      return sendWelcomeEmailByType(candidateId, "online");
     }
-    return handleSendOfflineEmail(candidateId);
+    if (isHybridLocation) {
+      const targetCandidate = enrolledCandidates.find(
+        (c) => c.candidate_id === candidateId,
+      );
+      return sendWelcomeEmailByType(
+        candidateId,
+        resolveHybridEmailType(targetCandidate),
+      );
+    }
+    return sendWelcomeEmailByType(candidateId, "offline");
   };
 
   const handleSendBulkOnlineEmail = async (candidateIds) => {
-    if (typeOfLocation !== "Online") {
-      toast.error("Bulk welcome mail is available for online courses only.");
+    if (typeOfLocation !== "Online" && !isHybridLocation) {
+      toast.error(
+        "Bulk welcome mail is available for online and hybrid courses only.",
+      );
       return;
     }
     if (!candidateIds || candidateIds.length === 0) {
@@ -609,6 +632,7 @@ const ActiveCourseForm = () => {
       );
       toast.success("Venue details updated");
       setVenueModal({ isOpen: false, candidateId: null, data: null });
+      await refreshEnrolledCandidates();
     } catch (error) {
       toast.error(getErrorMessage(error, "Failed to update venue"));
     }
