@@ -152,7 +152,7 @@ const CandidateAssessmentTab = ({ courseId }) => {
                         Attempts
                       </div>
                       <div className="text-xl font-bold text-slate-700">
-                        {attempts} / {assessment.max_attempts || 3}
+                        {attempts} / {assessment.max_attempts || 5}
                       </div>
                     </div>
                   </div>
@@ -173,7 +173,7 @@ const CandidateAssessmentTab = ({ courseId }) => {
                       <CheckCircle2 className="h-5 w-5 mr-2" />
                       Assessment Completed
                     </div>
-                  ) : attempts >= (assessment.max_attempts || 3) ? (
+                  ) : attempts >= (assessment.max_attempts || 5) ? (
                     <div className="w-full flex items-center justify-center p-2 text-rose-500 font-medium">
                       <AlertCircle className="h-5 w-5 mr-2" />
                       Max Attempts Reached
